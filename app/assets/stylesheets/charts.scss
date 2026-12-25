@@ -1,0 +1,141 @@
+$bg:      #0d1117;
+$surface: #161b22;
+$border:  #30363d;
+$text:    #c9d1d9;
+$muted:   #8b949e;
+$pdh:     #f6c90e;
+$pdl:     #7289da;
+$up:      #26a69a;
+$down:    #ef5350;
+
+* { box-sizing: border-box; }
+
+html, body {
+  margin:  0;
+  padding: 0;
+  height:  100%;
+  background: $bg;
+  color: $text;
+  font-family: 'Inter', 'Segoe UI', system-ui, sans-serif;
+}
+
+.chart-page {
+  display:        flex;
+  flex-direction: column;
+  height:         100vh;
+  overflow:       hidden;
+}
+
+.chart-toolbar {
+  display:         flex;
+  align-items:     center;
+  justify-content: space-between;
+  padding:         6px 12px;
+  background:      $surface;
+  border-bottom:   1px solid $border;
+  flex-shrink:     0;
+  gap:             12px;
+  flex-wrap:       wrap;
+}
+
+.toolbar-left,
+.toolbar-right {
+  display:     flex;
+  align-items: center;
+  gap:         8px;
+}
+
+.toolbar-select {
+  background:    $bg;
+  color:         $text;
+  border:        1px solid $border;
+  border-radius: 6px;
+  padding:       4px 10px;
+  font-size:     13px;
+  cursor:        pointer;
+  outline:       none;
+
+  &:focus { border-color: $pdh; }
+}
+
+.timeframe-group {
+  display: flex;
+  gap:     2px;
+}
+
+.tf-btn {
+  background:    transparent;
+  color:         $muted;
+  border:        1px solid transparent;
+  border-radius: 5px;
+  padding:       3px 9px;
+  font-size:     12px;
+  cursor:        pointer;
+  transition:    color .15s, background .15s;
+
+  &:hover { color: $text; background: $border; }
+
+  &.active {
+    color:       $bg;
+    background:  $pdh;
+    font-weight: 600;
+  }
+}
+
+.level-badge {
+  font-size:      12px;
+  font-weight:    600;
+  padding:        3px 10px;
+  border-radius:  5px;
+  letter-spacing: .3px;
+}
+
+.pdh-badge {
+  color:      $pdh;
+  background: rgba($pdh, .12);
+  border:     1px solid rgba($pdh, .3);
+}
+
+.pdl-badge {
+  color:      $pdl;
+  background: rgba($pdl, .12);
+  border:     1px solid rgba($pdl, .3);
+}
+
+.status-badge {
+  font-size:     11px;
+  color:         $muted;
+  padding:       3px 8px;
+  border:        1px solid $border;
+  border-radius: 5px;
+}
+
+#chartContainer {
+  flex:     1;
+  width:    100%;
+  position: relative;
+  overflow: hidden;
+}
+
+.chart-legend {
+  position:       absolute;
+  top:            8px;
+  left:           8px;
+  z-index:        10;
+  font-size:      12px;
+  line-height:    1.6;
+  pointer-events: none;
+  background:     rgba($surface, .85);
+  border:         1px solid $border;
+  border-radius:  6px;
+  padding:        4px 10px;
+  display:        flex;
+  gap:            12px;
+  align-items:    center;
+  flex-wrap:      wrap;
+
+  &:empty { display: none; }
+}
+
+.leg-sym  { font-weight: 700; color: $text; }
+.leg-date { color: $muted; font-size: 11px; }

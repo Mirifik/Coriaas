@@ -3,7 +3,10 @@ Rails.application.routes.draw do
   # See how all your routes lay out with "rake routes".
 
   # You can have the root of your site routed with "root"
-  root 'pages#home'
+  root 'charts#index'
+
+  get 'charts',         to: 'charts#index'
+  get 'charts/candles', to: 'charts#candles'
 
   # Example of regular route:
   #   get 'products/:id' => 'catalog#view'
