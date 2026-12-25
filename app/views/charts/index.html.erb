@@ -1,0 +1,264 @@
+<!-- PDH / PDL Chart -->
+<div class="chart-page">
+
+  <!-- Toolbar -->
+  <div class="chart-toolbar">
+    <div class="toolbar-left">
+      <select id="symbolSelect" class="toolbar-select">
+        <option value="BTC_USDT">BTC / USDT</option>
+        <option value="ETH_USDT">ETH / USDT</option>
+        <option value="SOL_USDT">SOL / USDT</option>
+        <option value="XRP_USDT">XRP / USDT</option>
+        <option value="BNB_USDT">BNB / USDT</option>
+      </select>
+
+      <div class="timeframe-group" id="timeframeGroup">
+        <button class="tf-btn" data-tf="1m">1m</button>
+        <button class="tf-btn" data-tf="5m">5m</button>
+        <button class="tf-btn" data-tf="15m">15m</button>
+        <button class="tf-btn active" data-tf="1h">1h</button>
+        <button class="tf-btn" data-tf="4h">4h</button>
+        <button class="tf-btn" data-tf="1D">1D</button>
+      </div>
+    </div>
+
+    <div class="toolbar-right">
+      <div id="pdhInfo" class="level-badge pdh-badge">PDH —</div>
+      <div id="pdlInfo" class="level-badge pdl-badge">PDL —</div>
+      <div id="statusBadge" class="status-badge">Chargement…</div>
+    </div>
+  </div>
+
+  <!-- Chart container -->
+  <div id="chartContainer"></div>
+
+  <!-- Legend overlay -->
+  <div id="legend" class="chart-legend"></div>
+</div>
+
+<!-- Lightweight Charts v4 -->
+<script src="https://unpkg.com/lightweight-charts@4.2.0/dist/lightweight-charts.standalone.production.js"></script>
+
+<script>
+(function () {
+  const API_BASE = '/charts/candles';
+
+  const COLORS = {
+    bg:         '#0d1117',
+    grid:       '#161b22',
+    border:     '#30363d',
+    text:       '#c9d1d9',
+    upCandle:   '#26a69a',
+    downCandle: '#ef5350',
+    wick:       '#737373',
+    pdh:        '#f6c90e',
+    pdl:        '#7289da',
+    crosshair:  '#484f58',
+  };
+
+  let chart, candleSeries, pdhLine, pdlLine;
+  let currentSymbol    = 'BTC_USDT';
+  let currentTimeframe = '1h';
+
+  function initChart() {
+    const container = document.getElementById('chartContainer');
+
+    chart = LightweightCharts.createChart(container, {
+      width:  container.clientWidth,
+      height: container.clientHeight,
+      layout: {
+        background: { color: COLORS.bg },
+        textColor:  COLORS.text,
+        fontSize:   12,
+        fontFamily: "'Inter', 'Segoe UI', sans-serif",
+      },
+      grid: {
+        vertLines: { color: COLORS.grid },
+        horzLines: { color: COLORS.grid },
+      },
+      crosshair: {
+        mode:     LightweightCharts.CrosshairMode.Normal,
+        vertLine: { color: COLORS.crosshair, labelBackgroundColor: '#1f2937' },
+        horzLine: { color: COLORS.crosshair, labelBackgroundColor: '#1f2937' },
+      },
+      rightPriceScale: {
+        borderColor:  COLORS.border,
+        scaleMargins: { top: 0.08, bottom: 0.08 },
+      },
+      timeScale: {
+        borderColor:    COLORS.border,
+        timeVisible:    true,
+        secondsVisible: false,
+        rightOffset:    12,
+        barSpacing:     8,
+        minBarSpacing:  2,
+      },
+    });
+
+    candleSeries = chart.addCandlestickSeries({
+      upColor:         COLORS.upCandle,
+      downColor:       COLORS.downCandle,
+      borderUpColor:   COLORS.upCandle,
+      borderDownColor: COLORS.downCandle,
+      wickUpColor:     COLORS.wick,
+      wickDownColor:   COLORS.wick,
+    });
+
+    chart.subscribeCrosshairMove(updateLegend);
+
+    const ro = new ResizeObserver(() => {
+      chart.applyOptions({
+        width:  container.clientWidth,
+        height: container.clientHeight,
+      });
+    });
+    ro.observe(container);
+  }
+
+  async function loadData(symbol, timeframe) {
+    setStatus('Chargement…');
+    try {
+      const resp = await fetch(
+        `${API_BASE}?symbol=${symbol}&interval=${timeframe}&limit=500`
+      );
+      const json = await resp.json();
+
+      if (json.error) throw new Error(json.error);
+
+      const raw = json.result && json.result.data
+        ? json.result.data
+        : (Array.isArray(json) ? json : []);
+
+      if (!raw.length) throw new Error('Aucune donnée reçue');
+
+      /* [timestamp_ms, open, high, low, close, volume] */
+      const candles = raw
+        .map(c => ({
+          time:  Math.floor(Number(c[0]) / 1000),
+          open:  Number(c[1]),
+          high:  Number(c[2]),
+          low:   Number(c[3]),
+          close: Number(c[4]),
+        }))
+        .sort((a, b) => a.time - b.time);
+
+      const { pdh, pdl } = computePDHPDL(candles, timeframe);
+
+      candleSeries.setData(candles);
+      drawPDHPDL(pdh, pdl);
+      updateBadges(pdh, pdl);
+      chart.timeScale().fitContent();
+      setStatus('En direct');
+    } catch (err) {
+      setStatus('Erreur: ' + err.message);
+      console.error(err);
+    }
+  }
+
+  /* ── PDH / PDL ────────────────────────────────────────────── */
+  function computePDHPDL(candles, timeframe) {
+    if (!candles.length) return { pdh: null, pdl: null };
+
+    if (/^1D$/i.test(timeframe)) {
+      if (candles.length < 2) return { pdh: null, pdl: null };
+      const prev = candles[candles.length - 2];
+      return { pdh: prev.high, pdl: prev.low };
+    }
+
+    const days = {};
+    candles.forEach(c => {
+      const k = utcDateKey(c.time);
+      if (!days[k]) days[k] = [];
+      days[k].push(c);
+    });
+
+    const sorted = Object.keys(days).sort();
+    const prevKey = sorted.length >= 2
+      ? sorted[sorted.length - 2]
+      : sorted[0];
+    const prev = days[prevKey];
+
+    return {
+      pdh: Math.max(...prev.map(c => c.high)),
+      pdl: Math.min(...prev.map(c => c.low)),
+    };
+  }
+
+  function utcDateKey(sec) {
+    const d = new Date(sec * 1000);
+    return `${d.getUTCFullYear()}-${pad(d.getUTCMonth()+1)}-${pad(d.getUTCDate())}`;
+  }
+  function pad(n) { return String(n).padStart(2, '0'); }
+
+  /* ── Price lines ──────────────────────────────────────────── */
+  function drawPDHPDL(pdh, pdl) {
+    if (pdhLine) { candleSeries.removePriceLine(pdhLine); pdhLine = null; }
+    if (pdlLine) { candleSeries.removePriceLine(pdlLine); pdlLine = null; }
+
+    if (pdh !== null) {
+      pdhLine = candleSeries.createPriceLine({
+        price: pdh, color: COLORS.pdh, lineWidth: 1,
+        lineStyle: LightweightCharts.LineStyle.Dashed,
+        axisLabelVisible: true, title: 'PDH',
+      });
+    }
+    if (pdl !== null) {
+      pdlLine = candleSeries.createPriceLine({
+        price: pdl, color: COLORS.pdl, lineWidth: 1,
+        lineStyle: LightweightCharts.LineStyle.Dashed,
+        axisLabelVisible: true, title: 'PDL',
+      });
+    }
+  }
+
+  /* ── UI helpers ───────────────────────────────────────────── */
+  function updateBadges(pdh, pdl) {
+    const f = v => v !== null ? v.toFixed(2) : '—';
+    document.getElementById('pdhInfo').textContent = 'PDH  ' + f(pdh);
+    document.getElementById('pdlInfo').textContent = 'PDL  ' + f(pdl);
+  }
+  function setStatus(msg) {
+    document.getElementById('statusBadge').textContent = msg;
+  }
+  function updateLegend(param) {
+    const legend = document.getElementById('legend');
+    if (!param.time || !param.seriesData) { legend.innerHTML = ''; return; }
+    const bar = param.seriesData.get(candleSeries);
+    if (!bar) { legend.innerHTML = ''; return; }
+    const d     = new Date(param.time * 1000);
+    const color = bar.close >= bar.open ? COLORS.upCandle : COLORS.downCandle;
+    legend.innerHTML = `
+      <span class="leg-sym">${currentSymbol.replace('_','/')}</span>
+      <span class="leg-date">${d.toUTCString().slice(0,22)}</span>
+      <span style="color:${color}">
+        O <b>${bar.open.toFixed(2)}</b>
+        H <b>${bar.high.toFixed(2)}</b>
+        L <b>${bar.low.toFixed(2)}</b>
+        C <b>${bar.close.toFixed(2)}</b>
+      </span>`;
+  }
+
+  /* ── Controls ─────────────────────────────────────────────── */
+  function bindControls() {
+    document.getElementById('symbolSelect').addEventListener('change', e => {
+      currentSymbol = e.target.value;
+      loadData(currentSymbol, currentTimeframe);
+    });
+    document.getElementById('timeframeGroup').addEventListener('click', e => {
+      const btn = e.target.closest('.tf-btn');
+      if (!btn) return;
+      document.querySelectorAll('.tf-btn').forEach(b => b.classList.remove('active'));
+      btn.classList.add('active');
+      currentTimeframe = btn.dataset.tf;
+      loadData(currentSymbol, currentTimeframe);
+    });
+  }
+
+  document.addEventListener('DOMContentLoaded', () => {
+    initChart();
+    bindControls();
+    loadData(currentSymbol, currentTimeframe);
+    setInterval(() => loadData(currentSymbol, currentTimeframe), 60_000);
+  });
+})();
+</script>
